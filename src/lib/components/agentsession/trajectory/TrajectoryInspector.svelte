@@ -55,7 +55,7 @@
   const previewMarkdown = $derived.by(() => {
     const detail = record.detail;
     if (detail.kind === "assistant") return detail.text;
-    if (detail.kind === "user") return detail.text;
+    if (detail.kind === "user" || detail.kind === "context") return detail.text;
     if (detail.kind === "compaction") return detail.summary;
     if (detail.kind === "tool") {
       return (detail.result ?? [])
@@ -172,6 +172,19 @@
             </dt>
             <dd class="font-mono text-base-content">
               {t("trajectory.inspector.request", { request: record.request })}
+            </dd>
+          </div>
+        {/if}
+
+        {#if record.detail.kind === "context"}
+          <!-- Attribution is the point of a context record: it says whose text
+               the model read as if it were part of the prompt. -->
+          <div class="flex gap-3">
+            <dt class="w-28 shrink-0 text-ink-tertiary">
+              {t("trajectory.inspector.source")}
+            </dt>
+            <dd class="font-mono text-base-content break-words">
+              {record.detail.sources.join(", ")}
             </dd>
           </div>
         {/if}

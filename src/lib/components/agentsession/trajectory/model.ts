@@ -26,6 +26,7 @@ import type {
 export type TrajectoryRecordKind =
   | "system"
   | "user"
+  | "context"
   | "assistant"
   | "tool"
   | "compaction"
@@ -45,6 +46,13 @@ export type TrajectoryDetail =
       tools: string[];
     }
   | { kind: "user"; text: string; images: ImageContent[] }
+  | {
+      kind: "context";
+      /** The contributed text, with its attribution wrappers removed. */
+      text: string;
+      /** Extensions that contributed, in the order they were wrapped. */
+      sources: string[];
+    }
   | {
       kind: "assistant";
       text: string;
@@ -201,6 +209,41 @@ function toolResultText(content: ToolResultContent[] | null): string {
     .join(" ");
 }
 
+/**
+ * Extension-contributed context rides in on a user-role message whose body is
+ * entirely `<extension-context extension="…">…</extension-context>` blocks,
+ * placed ahead of the prompt it applies to. Recognizing it keeps injected text
+ * from reading as something the user typed — and from opening a turn of its own.
+ */
+const EXTENSION_CONTEXT =
+  /<extension-context\s+extension="([^"]*)"\s*>([\s\S]*?)<\/extension-context>/g;
+
+function extensionContext(
+  text: string,
+): { sources: string[]; body: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("<extension-context") || !trimmed.endsWith(">")) {
+    return null;
+  }
+  const sources: string[] = [];
+  const parts: string[] = [];
+  let covered = 0;
+  for (const match of trimmed.matchAll(EXTENSION_CONTEXT)) {
+    // A message that also carries prose outside the wrappers is the user's,
+    // not an injection; bail out rather than hide what they wrote.
+    if (trimmed.slice(covered, match.index).trim() !== "") {
+      return null;
+    }
+    covered = match.index + match[0].length;
+    sources.push(match[1]);
+    parts.push(match[2].trim());
+  }
+  if (sources.length === 0 || trimmed.slice(covered).trim() !== "") {
+    return null;
+  }
+  return { sources, body: parts.join("\n\n") };
+}
+
 /** Compact one-line JSON for tool arguments; unserializable args show empty. */
 function argsPreview(args: unknown): string {
   if (args === undefined || args === null) {
@@ -294,6 +337,47 @@ export function projectTrajectory(
   };
 
   const currentTurn = () => turns[turns.length - 1];
+
+  /**
+   * Injected context waiting for the turn it was assembled for. Flushed when
+   * that turn opens, or at the end of the log if the run never got there.
+   */
+  const pendingContext: {
+    entryId: string;
+    message: Extract<AgentMessage, { role: "user" }>;
+    timestamp: number;
+    inContext: boolean;
+    sources: string[];
+    body: string;
+  }[] = [];
+
+  const flushContext = () => {
+    for (const held of pendingContext) {
+      push(
+        {
+          id: held.entryId,
+          kind: "context",
+          step: null,
+          request: null,
+          parentId: null,
+          preview: singleLine(held.body),
+          resultPreview: "",
+          startedAt: held.timestamp,
+          durationMs: 0,
+          isError: false,
+          inContext: held.inContext,
+          raw: held.message,
+          detail: {
+            kind: "context",
+            text: held.body,
+            sources: held.sources,
+          },
+        },
+        [held.body, ...held.sources],
+      );
+    }
+    pendingContext.length = 0;
+  };
 
   /** Compaction, model and thinking-level changes: instantaneous log markers. */
   const pushMarker = (
@@ -422,8 +506,22 @@ export function projectTrajectory(
     }
 
     if (message.role === "user") {
-      openTurn();
       const text = userText(message);
+      const injected = extensionContext(text);
+      if (injected) {
+        // Held back rather than pushed here: the injection was assembled for
+        // the prompt that follows it, so it belongs inside that turn.
+        pendingContext.push({
+          entryId: entry.id,
+          message,
+          timestamp: message.timestamp,
+          inContext,
+          ...injected,
+        });
+        continue;
+      }
+      openTurn();
+      flushContext();
       const images = userImages(message);
       push(
         {
@@ -451,6 +549,8 @@ export function projectTrajectory(
       // away) still needs a turn to hang its steps on.
       openTurn();
     }
+    // An injection with no following prompt still applies to this request.
+    flushContext();
     stepInTurn += 1;
     request += 1;
 
@@ -532,6 +632,10 @@ export function projectTrajectory(
     }
   }
 
+  // A log whose tail is an injection (the run was interrupted before the
+  // prompt landed) still shows it rather than dropping it.
+  flushContext();
+
   return { records, turns, totals: totalsOf(records, turns.length), hasTiming };
 }
 
@@ -580,7 +684,11 @@ export function searchTrajectory(
   return records.filter((record) => record.searchText.includes(needle));
 }
 
-/** `1,234 ms` under a second, `1.23 s` above it, `—` when unknown. */
+/**
+ * A duration at the precision it deserves: `842 ms` for a tool call, `7.68 s`
+ * for a request, `40m 28s` for a whole session. `—` when unknown — never `0`,
+ * which would read as "instant" rather than "not recorded".
+ */
 export function formatDuration(milliseconds: number | null): string {
   if (milliseconds === null || !Number.isFinite(milliseconds)) {
     return "—";
@@ -588,7 +696,15 @@ export function formatDuration(milliseconds: number | null): string {
   if (milliseconds < 1000) {
     return `${Math.round(milliseconds).toLocaleString("en-US")} ms`;
   }
-  return `${(milliseconds / 1000).toFixed(2)} s`;
+  const seconds = milliseconds / 1000;
+  if (seconds < 60) {
+    return `${seconds.toFixed(2)} s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return `${minutes}m ${Math.round(seconds % 60)}s`;
+  }
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 /** Token counts read as machine data, so they keep a thousands separator. */

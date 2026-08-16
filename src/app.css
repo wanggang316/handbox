@@ -138,16 +138,18 @@ body {
 .trajectory-view {
   --trj-system: oklch(58% 0.015 250);
   --trj-user: oklch(55% 0.13 255);
+  --trj-context: oklch(55% 0.11 150);
   --trj-model: oklch(55% 0.14 300);
   --trj-tool: oklch(60% 0.13 60);
-  --trj-marker: oklch(55% 0.1 170);
+  --trj-marker: oklch(55% 0.1 200);
 }
 [data-theme="dark"] .trajectory-view {
   --trj-system: oklch(66% 0.015 250);
   --trj-user: oklch(68% 0.12 255);
+  --trj-context: oklch(68% 0.1 150);
   --trj-model: oklch(70% 0.13 300);
   --trj-tool: oklch(72% 0.12 60);
-  --trj-marker: oklch(68% 0.09 170);
+  --trj-marker: oklch(68% 0.09 200);
 }
 
 /* Suppress the UA default focus outline globally. Editable controls also match

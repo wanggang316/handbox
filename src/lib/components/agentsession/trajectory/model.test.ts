@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectTrajectory, searchTrajectory } from "./model";
+import { formatDuration, projectTrajectory, searchTrajectory } from "./model";
 import type {
   AgentMessage,
   SessionLog,
@@ -240,6 +240,69 @@ describe("projectTrajectory", () => {
     expect(records[2].kind).toBe("compaction");
   });
 
+  it("keeps injected context out of the turn count and inside the turn it applies to", () => {
+    const log = logOf([
+      messageEntry("m-1", user("first", 1_000)),
+      messageEntry("m-2", assistant(1_100, [{ type: "text", text: "a" }]), 10),
+      messageEntry(
+        "m-3",
+        user(
+          '<extension-context extension="hook-rules">\nversion is 0.4.4\n</extension-context>',
+          2_000,
+        ),
+      ),
+      messageEntry("m-4", user("second", 2_010)),
+      messageEntry("m-5", assistant(2_100, [{ type: "text", text: "b" }]), 10),
+    ]);
+
+    const { records, totals } = projectTrajectory(log);
+
+    // Two exchanges, not three: the injection is part of the second.
+    expect(totals.turns).toBe(2);
+    expect(records.map((record) => [record.kind, record.turn])).toEqual([
+      ["user", 1],
+      ["assistant", 1],
+      ["context", 2],
+      ["user", 2],
+      ["assistant", 2],
+    ]);
+    // The wrappers exist to attribute the text, so they become the source
+    // rather than staying in the body.
+    expect(records[2].detail).toEqual({
+      kind: "context",
+      text: "version is 0.4.4",
+      sources: ["hook-rules"],
+    });
+    expect(records[2].preview).toBe("version is 0.4.4");
+  });
+
+  it("treats a prompt that merely mentions the wrapper as the user's own", () => {
+    const log = logOf([
+      messageEntry(
+        "m-1",
+        user(
+          'why does <extension-context extension="x">hi</extension-context> show up?',
+          1_000,
+        ),
+      ),
+    ]);
+
+    expect(projectTrajectory(log).records[0].kind).toBe("user");
+  });
+
+  it("still shows an injection the run never got to use", () => {
+    const log = logOf([
+      messageEntry(
+        "m-1",
+        user('<extension-context extension="x">note</extension-context>', 1_000),
+      ),
+    ]);
+
+    const { records } = projectTrajectory(log);
+
+    expect(records.map((record) => record.kind)).toEqual(["context"]);
+  });
+
   it("flags an errored tool result", () => {
     const log = logOf([
       messageEntry("m-1", user("go", 1_000)),
@@ -257,6 +320,19 @@ describe("projectTrajectory", () => {
 
     expect(tool.isError).toBe(true);
     expect(tool.detail).toMatchObject({ status: "error" });
+  });
+});
+
+describe("formatDuration", () => {
+  it("scales the unit to the magnitude", () => {
+    expect(formatDuration(9)).toBe("9 ms");
+    expect(formatDuration(7_680)).toBe("7.68 s");
+    expect(formatDuration(2_428_490)).toBe("40m 28s");
+    expect(formatDuration(5_400_000)).toBe("1h 30m");
+  });
+
+  it("shows an unknown duration as unknown, not zero", () => {
+    expect(formatDuration(null)).toBe("—");
   });
 });
 

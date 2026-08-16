@@ -72,6 +72,7 @@
     if (kind === "tool") return "var(--trj-tool)";
     if (kind === "assistant") return "var(--trj-model)";
     if (kind === "user") return "var(--trj-user)";
+    if (kind === "context") return "var(--trj-context)";
     if (kind === "system") return "var(--trj-system)";
     return "var(--trj-marker)";
   }
@@ -178,6 +179,9 @@
       >
         {#each [0, 1, 2] as lane (lane)}
           <div class="relative h-[14px] rounded-[2px] bg-base-200/60">
+            <!-- The bars' 1px right inset keeps back-to-back operations
+                 countable: with idle removed they are contiguous, and without a
+                 seam a busy turn renders as one undifferentiated band. -->
             {#each model.spans.filter((item) => item.lane === lane) as bar (bar.recordId)}
               <button
                 type="button"
@@ -187,9 +191,9 @@
                 bar.index
                   ? 'ring-1 ring-primary ring-offset-0'
                   : ''}"
-                style="left: {percent(bar.start)}%; width: max(3px, {percent(
+                style="left: {percent(bar.start)}%; width: max(3px, calc({percent(
                   bar.end,
-                ) - percent(bar.start)}%); background: {bar.isError
+                ) - percent(bar.start)}% - 1px)); background: {bar.isError
                   ? 'var(--color-error)'
                   : colorOf(bar.kind)}; opacity: {bar.durationMs === null
                   ? 0.45

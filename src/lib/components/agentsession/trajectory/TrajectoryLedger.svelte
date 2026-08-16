@@ -100,6 +100,7 @@
   const KIND_LABEL: Record<TrajectoryRecord["kind"], string> = {
     system: "SYSTEM",
     user: "USER",
+    context: "CONTEXT",
     assistant: "ASSISTANT",
     tool: "TOOL",
     compaction: "COMPACTED",
@@ -111,6 +112,7 @@
     if (kind === "tool") return "var(--trj-tool)";
     if (kind === "assistant") return "var(--trj-model)";
     if (kind === "user") return "var(--trj-user)";
+    if (kind === "context") return "var(--trj-context)";
     if (kind === "system") return "var(--trj-system)";
     return "var(--trj-marker)";
   }

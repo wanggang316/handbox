@@ -13,7 +13,6 @@ export const trajectoryZh = {
   "trajectory.export": "会话日志",
   "trajectory.export.dialogTitle": "导出会话日志",
   "trajectory.export.failed": "导出会话日志失败",
-  "trajectory.export.unavailable": "该会话还没有日志文件",
 
   // Toolbar.
   "trajectory.toolbar.aria": "轨迹工具栏",
@@ -35,7 +34,6 @@ export const trajectoryZh = {
   "trajectory.overview.lane.model": "Model",
   "trajectory.overview.lane.tools": "Tools",
   "trajectory.overview.clearFocus": "清除区间筛选",
-  "trajectory.overview.focused": "已按区间筛选 {count} 条记录",
   "trajectory.overview.compressedHint": "耗时轴已省略操作之间的空闲时间",
 
   // Ledger.
@@ -66,7 +64,7 @@ export const trajectoryZh = {
   "trajectory.inspector.tokens.cacheRead": "缓存读取",
   "trajectory.inspector.tokens.cacheWrite": "缓存写入",
   "trajectory.inspector.cost": "费用",
-  "trajectory.inspector.timing": "请求耗时",
+  "trajectory.inspector.timing": "耗时",
   "trajectory.inspector.startedAt": "开始",
   "trajectory.inspector.duration": "总耗时",
   "trajectory.inspector.throughput": "平均吞吐",
@@ -76,16 +74,11 @@ export const trajectoryZh = {
   "trajectory.inspector.provider": "供应商",
   "trajectory.inspector.responseModel": "响应模型",
   "trajectory.inspector.responseId": "响应 ID",
-  "trajectory.inspector.stopReason": "结束原因",
   "trajectory.inspector.thinking": "思考",
-  "trajectory.inspector.toolCalls": "工具调用",
   "trajectory.inspector.arguments": "参数",
-  "trajectory.inspector.result": "结果",
   "trajectory.inspector.callId": "调用 ID",
   "trajectory.inspector.tool": "工具",
-  "trajectory.inspector.prompt": "系统提示词",
   "trajectory.inspector.enabledTools": "已启用工具",
-  "trajectory.inspector.summary": "摘要",
   "trajectory.inspector.tokensBefore": "压缩前 token",
   "trajectory.inspector.thinkingLevel": "思考强度",
   "trajectory.inspector.images": "图片",
