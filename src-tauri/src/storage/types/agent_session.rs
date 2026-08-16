@@ -49,6 +49,75 @@ pub struct AgentSessionMessage {
     pub created_at: Timestamp,
 }
 
+/// One entry of a session's durable log, shaped for the Trajectory view.
+///
+/// Only the variants Trajectory renders are modelled; anything else in the log
+/// is dropped rather than surfaced as an untyped blob.
+///
+/// Timing contract — the two timestamps in a `Message` entry are different
+/// clock readings, and the Trajectory duration axis is built from their
+/// difference:
+///  - the entry's `timestamp` is when the line was appended, i.e. when the
+///    operation FINISHED;
+///  - the payload's own `timestamp` is when the operation STARTED.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SessionLogEntry {
+    Message {
+        id: String,
+        /// Serialized hand-agent `Message`, the same shape as
+        /// [`AgentSessionMessage::payload`].
+        message: serde_json::Value,
+        timestamp: Timestamp,
+    },
+    Compaction {
+        id: String,
+        summary: String,
+        /// First entry kept in the model's context after this compaction.
+        first_kept_entry_id: String,
+        tokens_before: Option<u64>,
+        timestamp: Timestamp,
+    },
+    ModelChange {
+        id: String,
+        provider: String,
+        model_id: String,
+        timestamp: Timestamp,
+    },
+    ThinkingLevelChange {
+        id: String,
+        thinking_level: String,
+        timestamp: Timestamp,
+    },
+}
+
+/// A session's durable log plus the facts Trajectory needs to frame it.
+///
+/// Unlike the transcript returned by `agent_session_messages` — the
+/// post-compaction context the model actually sees — this keeps the whole
+/// recorded history, so the view can show what was dropped and when.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLog {
+    pub session_id: UUID,
+    /// Working directory recorded in the log header; `None` for a synthesized log.
+    pub cwd: Option<String>,
+    /// Session start recorded in the log header.
+    pub started_at: Option<Timestamp>,
+    /// Entry the model's current context starts at (the latest compaction's
+    /// first kept entry). `None` when the whole log is still in context.
+    pub context_start_entry_id: Option<String>,
+    /// Whether the entries came from the JSONL log. `false` marks a legacy
+    /// session synthesized from the SQLite transcript, whose entries carry no
+    /// completion timestamps — the view must not read durations off them.
+    pub from_log_file: bool,
+    pub entries: Vec<SessionLogEntry>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateAgentSessionRequest {

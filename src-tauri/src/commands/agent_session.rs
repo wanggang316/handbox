@@ -17,7 +17,7 @@ use crate::services::{
 };
 use crate::storage::types::{
     AgentSession, AgentSessionMessage, CreateAgentSessionRequest, InstantiateAgentSessionRequest,
-    UUID,
+    SessionLog, UUID,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -585,6 +585,79 @@ pub async fn agent_session_messages(
             agent_session_service.list_messages(session_id).await
         }
     }
+}
+
+/// Returns the session's durable log, the Trajectory view's source.
+///
+/// This is deliberately NOT `agent_session_messages`: that command returns the
+/// post-compaction context the model sees, while Trajectory inspects the
+/// recorded history — including entries compaction dropped, and each entry's
+/// write time, which is the only completion time an operation has.
+///
+/// Legacy sessions with no JSONL file get a log synthesized from the SQLite
+/// transcript, flagged `fromLogFile: false` so the view knows those entries
+/// carry no completion time.
+#[tauri::command]
+pub async fn agent_session_log(
+    session_id: UUID,
+    app_handle: AppHandle,
+    agent_session_service: State<'_, AgentSessionService>,
+) -> Result<SessionLog, AppError> {
+    let session = agent_session_service
+        .get_session(session_id.clone())
+        .await?;
+    let app_data_dir = resolve_app_data_dir(&app_handle)?;
+    let cwd = agent_jsonl_store::session_cwd(session.working_dir.as_deref(), &app_data_dir);
+
+    match agent_jsonl_store::load_session_log(&app_data_dir, &cwd, &session_id) {
+        Ok(Some(log)) => Ok(log),
+        Ok(None) => synthesize_session_log(&session_id, &agent_session_service).await,
+        // A log file that exists but cannot be read must not blank the view.
+        Err(e) => {
+            tracing::warn!(
+                session_id = %session_id,
+                "failed to read JSONL session log, falling back to SQLite: {e}"
+            );
+            synthesize_session_log(&session_id, &agent_session_service).await
+        }
+    }
+}
+
+async fn synthesize_session_log(
+    session_id: &UUID,
+    agent_session_service: &AgentSessionService,
+) -> Result<SessionLog, AppError> {
+    let rows = agent_session_service
+        .list_messages(session_id.clone())
+        .await?;
+    Ok(agent_jsonl_store::session_log_from_rows(session_id, &rows))
+}
+
+/// Writes the session's raw JSONL log to `target_path` for the "Session log"
+/// export. Copying the file verbatim keeps the export byte-identical to what
+/// the agent recorded, rather than a re-serialization of the parsed view.
+///
+/// Errors when the session was never run (no log file); the caller only offers
+/// the export for sessions that have one.
+#[tauri::command]
+pub async fn agent_session_export_log(
+    session_id: UUID,
+    target_path: String,
+    app_handle: AppHandle,
+    agent_session_service: State<'_, AgentSessionService>,
+) -> Result<(), AppError> {
+    let session = agent_session_service
+        .get_session(session_id.clone())
+        .await?;
+    let app_data_dir = resolve_app_data_dir(&app_handle)?;
+    let cwd = agent_jsonl_store::session_cwd(session.working_dir.as_deref(), &app_data_dir);
+    let source = agent_jsonl_store::session_path(&app_data_dir, &cwd, &session_id);
+    if !source.exists() {
+        return Err(AppError::not_found("session log"));
+    }
+    std::fs::copy(&source, &target_path)
+        .map_err(|e| AppError::internal_error(&format!("failed to export session log: {e}")))?;
+    Ok(())
 }
 
 /// null -> None, string -> Some, anything else -> validation error.

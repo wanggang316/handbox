@@ -15,7 +15,7 @@ pub use agent_project::{
 };
 pub use agent_session::{
     AgentSession, AgentSessionMessage, CreateAgentSessionRequest, InstantiateAgentSessionRequest,
-    UpdateAgentSessionRequest,
+    SessionLog, SessionLogEntry, UpdateAgentSessionRequest,
 };
 pub use common::{Timestamp, UUID};
 pub use genui::{CreateGenUiRequest, GenUi, UpdateGenUiRequest};

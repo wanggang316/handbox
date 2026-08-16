@@ -222,6 +222,8 @@ pub fn run() {
             agent_session_delete,
             agent_session_fork,
             agent_session_messages,
+            agent_session_log,
+            agent_session_export_log,
             // Agent projects: sessions grouped by working directory
             agent_project_create,
             agent_project_list,
