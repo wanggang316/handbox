@@ -23,6 +23,7 @@ import type {
   AgentQuestionRequest,
   AgentQuestionResponse,
   HookRuleNotification,
+  SessionLog,
 } from "../types";
 
 export async function createAgentSession(
@@ -207,6 +208,23 @@ export async function getAgentSessionMessages(
     sessionId,
   });
   return list || [];
+}
+
+/**
+ * Reads the session's recorded log — what Trajectory inspects. Unlike
+ * `getAgentSessionMessages` (the post-compaction context the model sees), this
+ * keeps entries compaction dropped and each entry's completion time.
+ */
+export async function getAgentSessionLog(sessionId: UUID): Promise<SessionLog> {
+  return apiCall<SessionLog>("agent_session_log", { sessionId });
+}
+
+/** Writes the session's raw log file to `targetPath` verbatim. */
+export async function exportAgentSessionLog(
+  sessionId: UUID,
+  targetPath: string,
+): Promise<void> {
+  await apiCall<void>("agent_session_export_log", { sessionId, targetPath });
 }
 
 /**
