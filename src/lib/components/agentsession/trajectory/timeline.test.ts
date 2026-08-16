@@ -16,6 +16,7 @@ function record(
     turn,
     step: null,
     request: null,
+    parentId: null,
     preview: "",
     resultPreview: "",
     startedAt,

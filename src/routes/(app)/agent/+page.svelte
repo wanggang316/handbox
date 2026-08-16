@@ -14,9 +14,12 @@
   import { agentRunStore } from "$lib/states/agentRun.svelte";
   import { agentApprovalStore } from "$lib/states/agentApproval.svelte";
   import { agentProjectState } from "$lib/states/agentProject.svelte";
-  import AgentSessionHeader from "$lib/components/agentsession/AgentSessionHeader.svelte";
+  import AgentSessionHeader, {
+    type SessionView,
+  } from "$lib/components/agentsession/AgentSessionHeader.svelte";
   import AgentInput from "$lib/components/agentsession/AgentInput.svelte";
   import AgentTimeline from "$lib/components/agentsession/AgentTimeline.svelte";
+  import TrajectoryView from "$lib/components/agentsession/trajectory/TrajectoryView.svelte";
   import AgentApprovalModal from "$lib/components/agentsession/AgentApprovalModal.svelte";
   import AppPanel from "$lib/components/agentsession/AppPanel.svelte";
   import { reconstructAppArtifact } from "$lib/components/agentsession/renderApp";
@@ -140,6 +143,17 @@
     return promotion?.sessionId === sessionId ? promotion.draftId : sessionId;
   });
 
+  // Chat or the session log. Reset per session: the log of the session you just
+  // left is not what you opened this one to read.
+  let sessionView = $state<SessionView>("chat");
+  let viewedSessionId = "";
+  $effect(() => {
+    if (viewedSessionId !== sessionId) {
+      viewedSessionId = sessionId;
+      sessionView = "chat";
+    }
+  });
+
   // Seed the committed transcript on open (keyed per sessionId)
   $effect(() => {
     if (!browser || !sessionId) {
@@ -260,12 +274,22 @@
 
 <div class="flex-1 flex flex-col h-full">
   {#if sessionId || draftMode}
-    <AgentSessionHeader />
+    <AgentSessionHeader
+      view={sessionView}
+      onViewChange={(view) => (sessionView = view)}
+    />
 
     <!-- Left column (timeline + input) plus the optional render_app panel. -->
     <div class="flex-1 flex min-h-0">
       <div class="flex-1 flex flex-col min-w-0">
-        {#if isEmpty && !showCenteredComposer}
+        {#if sessionView === "trajectory"}
+          <!-- The composer stays below: reading the log and steering the run
+               are the same session, and hiding the input would force a tab
+               round-trip to reply to what you just found. -->
+          {#if currentSession}
+            <TrajectoryView session={currentSession} />
+          {/if}
+        {:else if isEmpty && !showCenteredComposer}
           <!-- First open with no cache: transcript restore in flight. Revisits are
                served from the per-session cache and skip this branch. -->
           <div class="flex-1 flex items-center justify-center">
@@ -304,7 +328,7 @@
           {/if}
         </div>
 
-        {#if showCenteredComposer}
+        {#if showCenteredComposer && sessionView === "chat"}
           <!-- Bottom half of the centered layout. The composer div above stays in
                place across the empty → active transition, so AgentInput never
                remounts (focus and IME state survive the first send). -->

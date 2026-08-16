@@ -18,6 +18,7 @@ import { selectionZh } from "./zh/selection";
 import { uiZh } from "./zh/ui";
 import { providerZh } from "./zh/provider";
 import { quickactionZh } from "./zh/quickaction";
+import { trajectoryZh } from "./zh/trajectory";
 
 import { commonEn } from "./en/common";
 import { sidebarEn } from "./en/sidebar";
@@ -29,6 +30,7 @@ import { selectionEn } from "./en/selection";
 import { uiEn } from "./en/ui";
 import { providerEn } from "./en/provider";
 import { quickactionEn } from "./en/quickaction";
+import { trajectoryEn } from "./en/trajectory";
 
 // Canonical dictionary: the single source of keys.
 const zh = {
@@ -42,6 +44,7 @@ const zh = {
   ...uiZh,
   ...providerZh,
   ...quickactionZh,
+  ...trajectoryZh,
 };
 
 const en = {
@@ -55,6 +58,7 @@ const en = {
   ...uiEn,
   ...providerEn,
   ...quickactionEn,
+  ...trajectoryEn,
 };
 
 export type Locale = "zh-CN" | "en-US";

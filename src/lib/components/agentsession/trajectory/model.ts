@@ -87,6 +87,11 @@ export interface TrajectoryRecord {
   step: number | null;
   /** 1-based model request across the whole log; null for non-assistant records. */
   request: number | null;
+  /**
+   * The record this one hangs under: a tool call's issuing assistant record.
+   * Null for top-level records. Drives per-step call folding.
+   */
+  parentId: string | null;
   /** Single-line ledger summary. */
   preview: string;
   /** Tool records only: the result summary shown after the arrow. */
@@ -301,6 +306,7 @@ export function projectTrajectory(
           kind: "compaction",
           step: null,
           request: null,
+          parentId: null,
           preview: singleLine(entry.summary),
           resultPreview: "",
           startedAt: entry.timestamp,
@@ -326,6 +332,7 @@ export function projectTrajectory(
           kind: "modelChange",
           step: null,
           request: null,
+          parentId: null,
           preview: label,
           resultPreview: "",
           startedAt: entry.timestamp,
@@ -349,6 +356,7 @@ export function projectTrajectory(
         kind: "thinkingLevelChange",
         step: null,
         request: null,
+        parentId: null,
         preview: entry.thinkingLevel,
         resultPreview: "",
         startedAt: entry.timestamp,
@@ -374,6 +382,7 @@ export function projectTrajectory(
         kind: "system",
         step: null,
         request: null,
+        parentId: null,
         preview: singleLine(session.systemPrompt),
         resultPreview: "",
         startedAt: null,
@@ -422,6 +431,7 @@ export function projectTrajectory(
           kind: "user",
           step: null,
           request: null,
+          parentId: null,
           preview: singleLine(text),
           resultPreview: "",
           startedAt: message.timestamp,
@@ -459,6 +469,7 @@ export function projectTrajectory(
         kind: "assistant",
         step: stepInTurn,
         request,
+        parentId: null,
         preview: singleLine(text || thinking),
         resultPreview: "",
         startedAt: message.timestamp,
@@ -494,6 +505,7 @@ export function projectTrajectory(
           kind: "tool",
           step: stepInTurn,
           request,
+          parentId: entry.id,
           preview: `${call.name} ${argsPreview(call.arguments)}`.trim(),
           resultPreview: singleLine(resultText),
           startedAt: completedAt,

@@ -118,6 +118,9 @@ describe("projectTrajectory", () => {
       status: "completed",
     });
     expect(tool.resultPreview).toBe("file body");
+    // The call hangs under the assistant record that issued it, so folding a
+    // step can find its calls without parsing ids.
+    expect(tool.parentId).toBe(records[1].id);
   });
 
   it("derives an assistant duration from start and completion", () => {

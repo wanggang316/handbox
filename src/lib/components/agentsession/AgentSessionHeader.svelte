@@ -10,6 +10,7 @@
     Code2,
     SquareTerminal,
     Check,
+    Download,
   } from "@lucide/svelte";
   import { agentSessionState } from "$lib/states/agentSession.svelte";
   import { agentProjectState } from "$lib/states/agentProject.svelte";
@@ -18,10 +19,58 @@
     openInTarget,
     type OpenInTarget,
   } from "$lib/api/openIn";
+  import { exportAgentSessionLog } from "$lib/api/agentSession";
   import { settingsState } from "$lib/states/settings.svelte";
   import { uiState } from "$lib/states/ui.svelte";
+  import { toastActions } from "$lib/states/toast.svelte";
+  import { t } from "$lib/i18n";
+  import Tabs from "$lib/components/ui/Tabs.svelte";
+
+  /** Which body the session shows: the transcript, or its recorded log. */
+  export type SessionView = "chat" | "trajectory";
+
+  interface Props {
+    view: SessionView;
+    onViewChange: (view: SessionView) => void;
+  }
+
+  let { view, onViewChange }: Props = $props();
 
   const session = $derived(agentSessionState.currentSession);
+
+  const viewTabs = $derived([
+    { value: "chat", label: t("trajectory.tab.chat") },
+    { value: "trajectory", label: t("trajectory.tab.trajectory") },
+  ]);
+
+  // Exporting writes the raw log file, so the picker defaults to its real name
+  // and the user keeps a file they can feed back to any JSONL reader.
+  let exporting = $state(false);
+
+  async function exportLog() {
+    const current = session;
+    if (!current || exporting) {
+      return;
+    }
+    exporting = true;
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const target = await save({
+        title: t("trajectory.export.dialogTitle"),
+        defaultPath: `${current.name || current.id}.jsonl`,
+        filters: [{ name: "JSONL", extensions: ["jsonl"] }],
+      });
+      if (!target) {
+        return;
+      }
+      await exportAgentSessionLog(current.id, target);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      toastActions.error(`${t("trajectory.export.failed")}: ${message}`);
+    } finally {
+      exporting = false;
+    }
+  }
 
   // The session's project, if any: projects are loaded by the sidebar
   // AgentProjectList and read reactively here. null (no project / list not
@@ -167,7 +216,7 @@
        sidebar toggle (toggle at left:100px, ~30px wide); the padding transition
        matches the sidebar animation. -->
   <header
-    class="flex items-center gap-3 px-4 py-2.5 border-b border-base-300 shrink-0 transition-[padding-left] duration-[var(--dur-base)] {uiState.sidebarOpen
+    class="flex items-center gap-3 px-4 pt-2.5 pb-1.5 shrink-0 transition-[padding-left] duration-[var(--dur-base)] {uiState.sidebarOpen
       ? ''
       : 'pl-[136px]'}"
   >
@@ -280,6 +329,30 @@
       {/if}
     </div>
   </header>
+
+  <!-- View switch. The log export sits with it rather than in the title row:
+       it acts on what Trajectory is showing, and Chat has no use for it. -->
+  <div
+    class="flex items-center gap-3 px-4 pb-1.5 border-b border-base-300 shrink-0"
+  >
+    <Tabs
+      value={view}
+      items={viewTabs}
+      onChange={(value) => onViewChange(value as SessionView)}
+    />
+
+    {#if view === "trajectory"}
+      <button
+        type="button"
+        class="relative z-[10000] ml-auto h-7 px-2 flex items-center gap-1.5 rounded-md border border-base-300/60 text-[12px] text-base-content hover:bg-base-300 transition-colors disabled:opacity-50"
+        disabled={exporting}
+        onclick={exportLog}
+      >
+        {t("trajectory.export")}
+        <Download size={13} />
+      </button>
+    {/if}
+  </div>
 {/if}
 
 <!-- Close on Escape / outside click (the trigger click already stopPropagation). -->
