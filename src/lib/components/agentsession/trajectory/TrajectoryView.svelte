@@ -165,8 +165,11 @@
     collapsedSteps = next;
   }
 
+  // Selecting is idempotent: clicking the row you are already inspecting must
+  // not close the panel, or a double-click reads as "nothing happened".
+  // Dismissal is the inspector's own control.
   function selectRecord(record: TrajectoryRecord) {
-    selectedId = selectedId === record.id ? null : record.id;
+    selectedId = record.id;
   }
 
   function selectByIndex(index: number) {
@@ -220,7 +223,6 @@
       onFocusChange={(value) => (focus = value)}
       selectedIndex={selectedRecord?.index ?? null}
       onSelect={selectByIndex}
-      byDuration={byDuration && hasTiming}
     />
 
     {#if !hasTiming && records.length > 0}
@@ -248,6 +250,7 @@
         <TrajectoryInspector
           record={selectedRecord}
           onClose={() => (selectedId = null)}
+          onNavigate={(id) => (selectedId = id)}
           {hasTiming}
         />
       {/if}

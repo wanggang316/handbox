@@ -117,6 +117,9 @@ describe("projectTrajectory", () => {
       toolName: "read",
       status: "completed",
     });
+    // The name lives in the detail, so the preview is arguments only — the
+    // ledger prints the two with different weights.
+    expect(tool.preview).toBe('{"path":"a.txt"}');
     expect(tool.resultPreview).toBe("file body");
     // The call hangs under the assistant record that issued it, so folding a
     // step can find its calls without parsing ids.

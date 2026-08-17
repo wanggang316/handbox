@@ -24,7 +24,6 @@
   import { uiState } from "$lib/states/ui.svelte";
   import { toastActions } from "$lib/states/toast.svelte";
   import { t } from "$lib/i18n";
-  import Tabs from "$lib/components/ui/Tabs.svelte";
 
   /** Which body the session shows: the transcript, or its recorded log. */
   export type SessionView = "chat" | "trajectory";
@@ -216,7 +215,7 @@
        sidebar toggle (toggle at left:100px, ~30px wide); the padding transition
        matches the sidebar animation. -->
   <header
-    class="flex items-center gap-3 px-4 pt-2.5 pb-1.5 shrink-0 transition-[padding-left] duration-[var(--dur-base)] {uiState.sidebarOpen
+    class="flex items-center gap-3 px-4 pt-2.5 pb-1 shrink-0 transition-[padding-left] duration-[var(--dur-base)] {uiState.sidebarOpen
       ? ''
       : 'pl-[136px]'}"
   >
@@ -330,26 +329,39 @@
     </div>
   </header>
 
-  <!-- View switch. The log export sits with it rather than in the title row:
-       it acts on what Trajectory is showing, and Chat has no use for it. -->
+  <!-- View switch. Underline tabs rather than the segmented pill used in
+       settings: this switches the body of the page, and the same treatment
+       carries through to the Trajectory inspector's own tabs.
+       The log export sits here rather than in the title row — it acts on what
+       Trajectory is showing, and Chat has no use for it. -->
   <div
-    class="flex items-center gap-3 px-4 pb-1.5 border-b border-base-300 shrink-0"
+    class="flex items-end gap-4 px-4 border-b border-base-300 shrink-0"
+    role="tablist"
   >
-    <Tabs
-      value={view}
-      items={viewTabs}
-      onChange={(value) => onViewChange(value as SessionView)}
-    />
+    {#each viewTabs as tab (tab.value)}
+      <button
+        type="button"
+        role="tab"
+        aria-selected={view === tab.value}
+        class="h-8 -mb-px border-b-2 text-[13px] transition-colors {view ===
+        tab.value
+          ? 'border-primary text-primary font-medium'
+          : 'border-transparent text-base-content/55 hover:text-base-content/85'}"
+        onclick={() => onViewChange(tab.value as SessionView)}
+      >
+        {tab.label}
+      </button>
+    {/each}
 
     {#if view === "trajectory"}
       <button
         type="button"
-        class="relative z-[10000] ml-auto h-7 px-2 flex items-center gap-1.5 rounded-md border border-base-300/60 text-[12px] text-base-content hover:bg-base-300 transition-colors disabled:opacity-50"
+        class="relative z-[10000] ml-auto mb-1 h-6 px-2 flex items-center gap-1.5 rounded-md border border-base-300/60 text-[12px] text-base-content/80 hover:bg-base-300 hover:text-base-content transition-colors disabled:opacity-50"
         disabled={exporting}
         onclick={exportLog}
       >
         {t("trajectory.export")}
-        <Download size={13} />
+        <Download size={12} />
       </button>
     {/if}
   </div>

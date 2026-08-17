@@ -6,8 +6,11 @@
    * in the inspector instead, so content keeps the available width — a row that
    * shows nothing but a truncated first word is not worth its height.
    *
-   * Turn boundaries are a heavier rule plus a left rail rather than a card per
-   * turn, which would spend most of the viewport on repeated chrome.
+   * Structure lives in a narrow left gutter rather than in rows of its own: a
+   * turn opens with a heavier rule and prints its id there, a continuous rail
+   * ties its records together, and each model request marks the rail with a
+   * point. Spending a full row on every boundary would cost a third of the
+   * visible records in a tool-heavy session.
    */
   import { t } from "$lib/i18n";
   import type { TrajectoryRecord, TrajectoryTurn } from "./model";
@@ -43,8 +46,7 @@
   }: Props = $props();
 
   type Row =
-    | { type: "turn"; turn: number }
-    | { type: "record"; record: TrajectoryRecord }
+    | { type: "record"; record: TrajectoryRecord; opensTurn: boolean }
     | { type: "folded"; turn: number; steps: number; calls: number };
 
   const turnsByNumber = $derived(
@@ -57,12 +59,10 @@
     let foldedTurn: number | null = null;
 
     for (const record of records) {
+      const opensTurn = record.turn !== openTurn && record.turn >= 1;
       if (record.turn !== openTurn) {
         openTurn = record.turn;
         foldedTurn = null;
-        if (record.turn >= 1) {
-          out.push({ type: "turn", turn: record.turn });
-        }
       }
 
       if (foldedTurn === record.turn) {
@@ -73,7 +73,7 @@
         // A folded turn keeps its opening record for orientation and replaces
         // the rest with what it contained.
         const bucket = turnsByNumber.get(record.turn);
-        out.push({ type: "record", record });
+        out.push({ type: "record", record, opensTurn });
         out.push({
           type: "folded",
           turn: record.turn,
@@ -92,7 +92,7 @@
         continue;
       }
 
-      out.push({ type: "record", record });
+      out.push({ type: "record", record, opensTurn });
     }
     return out;
   });
@@ -108,20 +108,23 @@
     thinkingLevelChange: "THINKING",
   };
 
-  function kindColor(kind: TrajectoryRecord["kind"]): string {
-    if (kind === "tool") return "var(--trj-tool)";
-    if (kind === "assistant") return "var(--trj-model)";
-    if (kind === "user") return "var(--trj-user)";
-    if (kind === "context") return "var(--trj-context)";
-    if (kind === "system") return "var(--trj-system)";
+  /**
+   * Kind hue. Failure is the one thing allowed to override it: a red badge
+   * means the operation failed, never that it is a particular kind.
+   */
+  function kindColor(record: TrajectoryRecord): string {
+    if (record.isError) return "var(--color-error)";
+    if (record.kind === "tool") return "var(--trj-tool)";
+    if (record.kind === "assistant") return "var(--trj-model)";
+    if (record.kind === "user") return "var(--trj-user)";
+    if (record.kind === "context") return "var(--trj-context)";
+    if (record.kind === "system") return "var(--trj-system)";
     return "var(--trj-marker)";
   }
 
   /** How many tool calls a given assistant record issued, for its fold control. */
   function callsUnder(record: TrajectoryRecord): number {
-    return record.detail.kind === "assistant"
-      ? record.detail.toolCallCount
-      : 0;
+    return record.detail.kind === "assistant" ? record.detail.toolCallCount : 0;
   }
 </script>
 
@@ -131,77 +134,112 @@
       {filtered ? t("trajectory.ledger.noMatch") : t("trajectory.ledger.empty")}
     </div>
   {:else}
-    {#each rows as row (row.type === "record" ? row.record.id : `${row.type}-${row.turn}`)}
-      {#if row.type === "turn"}
-        <button
-          type="button"
-          class="w-full flex items-center gap-2 pl-3 pr-4 h-6 border-t border-hairline-strong/70 text-left text-ink-tertiary hover:text-base-content transition-colors"
-          aria-expanded={!collapsedTurns.has(row.turn)}
-          onclick={() => onToggleTurn(row.turn)}
-        >
-          <span class="font-mono text-[10px]"
-            >{t("trajectory.ledger.turn", { turn: row.turn })}</span
+    {#each rows as row (row.type === "record" ? row.record.id : `folded-${row.turn}`)}
+      {#if row.type === "folded"}
+        <div class="flex items-stretch">
+          <span class="w-14 shrink-0 relative" aria-hidden="true">
+            <span class="absolute right-0 top-0 bottom-0 w-px bg-hairline"
+            ></span>
+          </span>
+          <button
+            type="button"
+            class="flex-1 min-w-0 h-6 pl-3 pr-3 flex items-center gap-1.5 text-left font-mono text-[10px] text-ink-tertiary hover:text-base-content transition-colors"
+            onclick={() => onToggleTurn(row.turn)}
           >
-          <span class="flex-1 h-px bg-hairline"></span>
-        </button>
-      {:else if row.type === "folded"}
-        <button
-          type="button"
-          class="w-full flex items-center gap-2 pl-[76px] pr-4 h-6 text-left font-mono text-[10px] text-ink-tertiary hover:text-base-content transition-colors"
-          onclick={() => onToggleTurn(row.turn)}
-        >
-          ⊞ {t("trajectory.ledger.folded", {
-            steps: row.steps,
-            calls: row.calls,
-          })}
-        </button>
+            <span aria-hidden="true">⊞</span>
+            {t("trajectory.ledger.folded", {
+              steps: row.steps,
+              calls: row.calls,
+            })}
+          </button>
+        </div>
       {:else}
         {@const record = row.record}
+        {@const selected = selectedId === record.id}
+        {@const hue = kindColor(record)}
         <div
-          class="group flex items-stretch border-b border-hairline/60 {selectedId ===
-          record.id
-            ? 'bg-primary/8'
-            : 'hover:bg-base-200/60'} {record.inContext ? '' : 'opacity-55'}"
+          class="group flex items-stretch border-b border-hairline/50 {row.opensTurn
+            ? 'border-t border-hairline-strong/60'
+            : ''} {selected
+            ? 'bg-primary/12'
+            : 'hover:bg-base-200/70'} {record.inContext ? '' : 'opacity-50'}"
         >
-          <!-- Left rail: continuous inside a turn, so the exchange reads as one
-               unit without a card around it. -->
-          <span
-            class="w-3 shrink-0 border-r border-hairline/60"
-            aria-hidden="true"
-          ></span>
+          <!-- Gutter: turn id, the rail that ties a turn's records together,
+               and a point per model request. -->
+          <div class="w-14 shrink-0 relative flex items-center justify-end pr-2">
+            {#if row.opensTurn}
+              <button
+                type="button"
+                class="font-mono text-[10px] leading-none text-ink-tertiary hover:text-base-content transition-colors"
+                aria-expanded={!collapsedTurns.has(record.turn)}
+                title={collapsedTurns.has(record.turn)
+                  ? t("trajectory.toolbar.expandTurns")
+                  : t("trajectory.toolbar.collapseTurns")}
+                onclick={() => onToggleTurn(record.turn)}
+              >
+                {t("trajectory.ledger.turn", { turn: record.turn })}
+              </button>
+            {/if}
+            <span
+              class="absolute right-0 top-0 bottom-0 w-px bg-hairline"
+              aria-hidden="true"
+            ></span>
+            {#if record.request !== null}
+              <span
+                class="absolute -right-[2px] top-1/2 -translate-y-1/2 size-[5px] rounded-full bg-hairline-strong"
+                aria-hidden="true"
+              ></span>
+            {/if}
+          </div>
 
           <button
             type="button"
-            class="flex-1 min-w-0 flex items-center gap-2 pl-2 pr-3 py-1 text-left"
-            aria-current={selectedId === record.id ? "true" : undefined}
+            class="flex-1 min-w-0 flex items-center gap-2 pl-3 pr-3 py-[3px] text-left"
+            aria-current={selected ? "true" : undefined}
             onclick={() => onSelect(record)}
           >
-            <span
-              class="shrink-0 w-[68px] font-mono text-[9px] tracking-[0.08em] uppercase text-right"
-              style="color: {record.isError
-                ? 'var(--color-error)'
-                : kindColor(record.kind)};"
-            >
-              {KIND_LABEL[record.kind]}
+            <span class="shrink-0 w-[70px] flex justify-end">
+              <span
+                class="inline-flex items-center h-[15px] px-[5px] rounded-[3px] font-mono text-[9px] leading-none tracking-[0.06em] uppercase"
+                style="color: {hue}; background: color-mix(in oklch, {hue} 15%, transparent);"
+              >
+                {KIND_LABEL[record.kind]}
+              </span>
             </span>
 
-            <span
-              class="flex-1 min-w-0 truncate text-[12.5px] leading-5 {record.kind ===
-              'tool'
-                ? 'font-mono'
-                : ''} {record.preview ? 'text-base-content' : 'text-ink-tertiary'}"
-            >
+            <span class="flex-1 min-w-0 truncate text-[12.5px] leading-5">
               {#if record.kind === "system"}
-                <span class="text-ink-subtle"
+                <span class="text-base-content"
                   >{t("trajectory.ledger.systemPrompt")}</span
                 >
                 <span class="ml-2 text-ink-tertiary">{record.preview}</span>
+              {:else if record.kind === "tool"}
+                <!-- Tool rows are machine data end to end: the call, then its
+                     result after the arrow. -->
+                <span class="font-mono text-base-content"
+                  >{record.detail.kind === "tool"
+                    ? record.detail.toolName
+                    : ""}</span
+                >
+                <span class="ml-1.5 font-mono text-ink-tertiary"
+                  >{record.preview}</span
+                >
+                {#if record.resultPreview}
+                  <span
+                    class="ml-2 font-mono {record.isError
+                      ? 'text-error/80'
+                      : 'text-ink-subtle'}"
+                  >
+                    → {record.resultPreview}
+                  </span>
+                {/if}
               {:else}
-                {record.preview || "—"}
-              {/if}
-              {#if record.resultPreview}
-                <span class="ml-2 text-ink-tertiary">
-                  → {record.resultPreview}
+                <span
+                  class={record.preview
+                    ? "text-base-content"
+                    : "text-ink-tertiary"}
+                >
+                  {record.preview || "—"}
                 </span>
               {/if}
             </span>

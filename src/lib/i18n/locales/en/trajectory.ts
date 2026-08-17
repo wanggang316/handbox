@@ -70,6 +70,7 @@ export const trajectoryEn: Record<keyof typeof trajectoryZh, string> = {
   "trajectory.inspector.responseId": "Response id",
   "trajectory.inspector.thinking": "Thinking",
   "trajectory.inspector.arguments": "Arguments",
+  "trajectory.inspector.result": "Result",
   "trajectory.inspector.callId": "Call id",
   "trajectory.inspector.tool": "Tool",
   "trajectory.inspector.enabledTools": "Enabled tools",

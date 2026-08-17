@@ -44,6 +44,15 @@
 
   const buttonClass =
     "h-6 px-1.5 inline-flex items-center gap-1 rounded-md text-[12px] transition-colors";
+
+  // The compression rule rides on this control instead of a standing caption
+  // under the overview: while the recorded-duration axis is on, the tooltip
+  // both offers the way back and says what the axis is doing.
+  const durationTitle = $derived(
+    byDuration
+      ? `${t("trajectory.toolbar.useEqualWidth")} · ${t("trajectory.overview.compressedHint")}`
+      : t("trajectory.toolbar.useActualDuration"),
+  );
 </script>
 
 <div
@@ -58,9 +67,7 @@
       : 'text-ink-tertiary hover:text-base-content'}"
     aria-pressed={byDuration}
     disabled={!hasTiming}
-    title={byDuration
-      ? t("trajectory.toolbar.useEqualWidth")
-      : t("trajectory.toolbar.useActualDuration")}
+    title={durationTitle}
     onclick={() => onByDurationChange(!byDuration)}
   >
     <Clock size={12} />

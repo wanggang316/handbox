@@ -606,7 +606,9 @@ export function projectTrajectory(
           step: stepInTurn,
           request,
           parentId: entry.id,
-          preview: `${call.name} ${argsPreview(call.arguments)}`.trim(),
+          // Arguments only: the ledger prints the tool name from the detail, so
+          // repeating it here would force the row to slice it back off.
+          preview: argsPreview(call.arguments),
           resultPreview: singleLine(resultText),
           startedAt: completedAt,
           durationMs: duration(completedAt, result?.completedAt ?? null),

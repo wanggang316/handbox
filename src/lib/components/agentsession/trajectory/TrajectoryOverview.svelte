@@ -9,6 +9,7 @@
    * exact recorded times after a short delay, so sweeping across the lanes does
    * not flash a tooltip per bar.
    */
+  import { X } from "@lucide/svelte";
   import { t } from "$lib/i18n";
   import { formatDuration } from "./model";
   import type {
@@ -24,18 +25,10 @@
     onFocusChange: (focus: TrajectoryTimeRange | null) => void;
     selectedIndex: number | null;
     onSelect: (index: number) => void;
-    /** Whether the domain is recorded time (affects the tooltip's wording). */
-    byDuration: boolean;
   }
 
-  let {
-    model,
-    focus,
-    onFocusChange,
-    selectedIndex,
-    onSelect,
-    byDuration,
-  }: Props = $props();
+  let { model, focus, onFocusChange, selectedIndex, onSelect }: Props =
+    $props();
 
   /** Delay before a hover is treated as an inspection rather than a sweep. */
   const TOOLTIP_DELAY_MS = 500;
@@ -152,10 +145,10 @@
 </script>
 
 {#if model}
-  <div class="shrink-0 border-b border-hairline px-3 py-2 select-none">
+  <div class="shrink-0 border-b border-hairline pl-3 pr-4 py-2 select-none">
     <div class="flex gap-2">
       <div
-        class="w-11 shrink-0 flex flex-col gap-1 font-mono text-[9px] leading-[14px] text-ink-tertiary text-right"
+        class="w-11 shrink-0 flex flex-col gap-[3px] font-mono text-[9px] leading-[12px] text-ink-tertiary text-right"
       >
         {#each LANES as lane (lane)}
           <div>{t(lane)}</div>
@@ -167,7 +160,7 @@
       <div
         bind:this={track}
         bind:clientWidth={trackWidth}
-        class="relative flex-1 flex flex-col gap-1 cursor-crosshair touch-none"
+        class="relative flex-1 flex flex-col gap-[3px] cursor-crosshair touch-none"
         role="presentation"
         onpointerdown={handlePointerDown}
         onpointermove={handlePointerMove}
@@ -177,8 +170,11 @@
           onFocusChange(null);
         }}
       >
+        <!-- Lanes carry no track of their own: an empty lane should read as
+             "nothing ran here", and a painted rail would compete with the
+             blocks for the same 12 px. -->
         {#each [0, 1, 2] as lane (lane)}
-          <div class="relative h-[14px] rounded-[2px] bg-base-200/60">
+          <div class="relative h-[12px]">
             <!-- The bars' 1px right inset keeps back-to-back operations
                  countable: with idle removed they are contiguous, and without a
                  seam a busy turn renders as one undifferentiated band. -->
@@ -187,17 +183,17 @@
                 type="button"
                 tabindex="-1"
                 aria-label={bar.recordId}
-                class="absolute top-[2px] h-[10px] rounded-[2px] transition-opacity {selectedIndex ===
+                class="absolute top-[1px] h-[10px] rounded-[2px] transition-[opacity,box-shadow] {selectedIndex ===
                 bar.index
-                  ? 'ring-1 ring-primary ring-offset-0'
-                  : ''}"
+                  ? 'ring-2 ring-primary ring-offset-1 ring-offset-[var(--base-100)] z-10'
+                  : 'hover:opacity-100'}"
                 style="left: {percent(bar.start)}%; width: max(3px, calc({percent(
                   bar.end,
                 ) - percent(bar.start)}% - 1px)); background: {bar.isError
                   ? 'var(--color-error)'
                   : colorOf(bar.kind)}; opacity: {bar.durationMs === null
-                  ? 0.45
-                  : 0.85};"
+                  ? 0.4
+                  : 0.9};"
                 onpointerenter={() => handleSpanEnter(bar)}
                 onpointerleave={handleSpanLeave}
                 onclick={() => onSelect(bar.index)}
@@ -241,26 +237,17 @@
       </div>
     </div>
 
-    {#if byDuration}
-      <div class="mt-1 pl-13 text-[10px] text-ink-tertiary">
-        {t("trajectory.overview.compressedHint")}
-        {#if focus}
-          <button
-            type="button"
-            class="ml-2 underline underline-offset-2 hover:text-base-content"
-            onclick={() => onFocusChange(null)}
-          >
-            {t("trajectory.overview.clearFocus")}
-          </button>
-        {/if}
-      </div>
-    {:else if focus}
-      <div class="mt-1 pl-13 text-[10px] text-ink-tertiary">
+    <!-- The compression rule lives on the Duration control's tooltip rather
+         than in a standing line here: it never changes, and a permanent
+         caption costs a row of the ledger on every session. -->
+    {#if focus}
+      <div class="mt-1.5 pl-[52px] flex">
         <button
           type="button"
-          class="underline underline-offset-2 hover:text-base-content"
+          class="h-5 px-1.5 inline-flex items-center gap-1 rounded-md bg-primary/12 text-[10px] text-primary hover:bg-primary/20 transition-colors"
           onclick={() => onFocusChange(null)}
         >
+          <X size={10} />
           {t("trajectory.overview.clearFocus")}
         </button>
       </div>

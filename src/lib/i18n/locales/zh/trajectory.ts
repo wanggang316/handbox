@@ -76,6 +76,7 @@ export const trajectoryZh = {
   "trajectory.inspector.responseId": "响应 ID",
   "trajectory.inspector.thinking": "思考",
   "trajectory.inspector.arguments": "参数",
+  "trajectory.inspector.result": "结果",
   "trajectory.inspector.callId": "调用 ID",
   "trajectory.inspector.tool": "工具",
   "trajectory.inspector.enabledTools": "已启用工具",
