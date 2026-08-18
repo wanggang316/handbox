@@ -306,6 +306,37 @@ describe("projectTrajectory", () => {
     expect(records.map((record) => record.kind)).toEqual(["context"]);
   });
 
+  it("falls back to the compaction's position when its kept-entry id names nothing", () => {
+    // The agent writes a synthetic marker ("compaction_<millis>") rather than
+    // an existing entry id, so the name resolves to no entry at all. Read
+    // literally, every record would report as dropped from the context.
+    const log = logOf(
+      [
+        messageEntry("m-1", user("old", 1_000)),
+        {
+          kind: "compaction",
+          id: "c-1",
+          summary: "digest",
+          firstKeptEntryId: "compaction_1770000000000",
+          tokensBefore: null,
+          timestamp: 1_500,
+        },
+        messageEntry("m-2", user("new", 2_000)),
+        messageEntry("m-3", assistant(2_100, [{ type: "text", text: "a" }]), 10),
+      ],
+      { contextStartEntryId: "compaction_1770000000000" },
+    );
+
+    const { records } = projectTrajectory(log);
+
+    expect(records.map((record) => [record.kind, record.inContext])).toEqual([
+      ["user", false],
+      ["compaction", true],
+      ["user", true],
+      ["assistant", true],
+    ]);
+  });
+
   it("flags an errored tool result", () => {
     const log = logOf([
       messageEntry("m-1", user("go", 1_000)),

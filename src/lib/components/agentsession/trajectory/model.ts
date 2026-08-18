@@ -256,6 +256,31 @@ function argsPreview(args: unknown): string {
   }
 }
 
+/**
+ * Where the model's live context begins, as an index into the log.
+ *
+ * A compaction names the first entry it kept. That name does not always
+ * resolve: the agent writes a synthetic marker rather than an existing entry
+ * id, in which case the compaction's own position is the honest boundary —
+ * everything recorded after it is what the model still sees.
+ */
+function contextStartIndex(log: SessionLog): number {
+  if (log.contextStartEntryId == null) {
+    return 0;
+  }
+  const named = log.entries.findIndex(
+    (entry) => entry.id === log.contextStartEntryId,
+  );
+  if (named >= 0) {
+    return named;
+  }
+  const lastCompaction = log.entries.reduce(
+    (found, entry, index) => (entry.kind === "compaction" ? index : found),
+    -1,
+  );
+  return lastCompaction >= 0 ? lastCompaction + 1 : 0;
+}
+
 /** A duration is only real when both ends were recorded and ordered. */
 function duration(
   startedAt: number | null,
@@ -306,7 +331,7 @@ export function projectTrajectory(
   let turn = 0;
   let stepInTurn = 0;
   let request = 0;
-  let inContext = log.contextStartEntryId == null;
+  const contextStart = contextStartIndex(log);
 
   const push = (
     record: Omit<TrajectoryRecord, "index" | "turn" | "searchText">,
@@ -486,13 +511,8 @@ export function projectTrajectory(
     );
   }
 
-  for (const entry of log.entries) {
-    if (
-      log.contextStartEntryId != null &&
-      entry.id === log.contextStartEntryId
-    ) {
-      inContext = true;
-    }
+  for (const [position, entry] of log.entries.entries()) {
+    const inContext = position >= contextStart;
 
     if (entry.kind !== "message") {
       pushMarker(entry);
