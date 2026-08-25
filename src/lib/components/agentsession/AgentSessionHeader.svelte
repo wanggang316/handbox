@@ -13,6 +13,7 @@
     Download,
   } from "@lucide/svelte";
   import { agentSessionState } from "$lib/states/agentSession.svelte";
+  import { isDraftSessionId } from "$lib/states/draftSession";
   import { agentProjectState } from "$lib/states/agentProject.svelte";
   import {
     listOpenInTargets,
@@ -41,6 +42,12 @@
     { value: "chat", label: t("trajectory.tab.chat") },
     { value: "trajectory", label: t("trajectory.tab.trajectory") },
   ]);
+
+  // An unsent draft renders through the same session shape as a real one, but
+  // it has no row and no log file — offering to inspect or export one would
+  // only ever reach a NOT_FOUND. The switch appears once the first send turns
+  // the draft into a session.
+  const hasLog = $derived(!!session && !isDraftSessionId(session.id));
 
   // Exporting writes the raw log file, so the picker defaults to its real name
   // and the user keeps a file they can feed back to any JSONL reader.
@@ -334,37 +341,39 @@
        carries through to the Trajectory inspector's own tabs.
        The log export sits here rather than in the title row — it acts on what
        Trajectory is showing, and Chat has no use for it. -->
-  <div
-    class="flex items-end gap-4 px-4 border-b border-base-300 shrink-0"
-    role="tablist"
-  >
-    {#each viewTabs as tab (tab.value)}
-      <button
-        type="button"
-        role="tab"
-        aria-selected={view === tab.value}
-        class="h-8 -mb-px border-b-2 text-[13px] transition-colors {view ===
-        tab.value
-          ? 'border-primary text-primary font-medium'
-          : 'border-transparent text-base-content/55 hover:text-base-content/85'}"
-        onclick={() => onViewChange(tab.value as SessionView)}
-      >
-        {tab.label}
-      </button>
-    {/each}
+  {#if hasLog}
+    <div
+      class="flex items-end gap-4 px-4 border-b border-base-300 shrink-0"
+      role="tablist"
+    >
+      {#each viewTabs as tab (tab.value)}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === tab.value}
+          class="h-8 -mb-px border-b-2 text-[13px] transition-colors {view ===
+          tab.value
+            ? 'border-primary text-primary font-medium'
+            : 'border-transparent text-base-content/55 hover:text-base-content/85'}"
+          onclick={() => onViewChange(tab.value as SessionView)}
+        >
+          {tab.label}
+        </button>
+      {/each}
 
-    {#if view === "trajectory"}
-      <button
-        type="button"
-        class="relative z-[10000] ml-auto mb-1 h-6 px-2 flex items-center gap-1.5 rounded-md border border-base-300/60 text-[12px] text-base-content/80 hover:bg-base-300 hover:text-base-content transition-colors disabled:opacity-50"
-        disabled={exporting}
-        onclick={exportLog}
-      >
-        {t("trajectory.export")}
-        <Download size={12} />
-      </button>
-    {/if}
-  </div>
+      {#if view === "trajectory"}
+        <button
+          type="button"
+          class="relative z-[10000] ml-auto mb-1 h-6 px-2 flex items-center gap-1.5 rounded-md border border-base-300/60 text-[12px] text-base-content/80 hover:bg-base-300 hover:text-base-content transition-colors disabled:opacity-50"
+          disabled={exporting}
+          onclick={exportLog}
+        >
+          {t("trajectory.export")}
+          <Download size={12} />
+        </button>
+      {/if}
+    </div>
+  {/if}
 {/if}
 
 <!-- Close on Escape / outside click (the trigger click already stopPropagation). -->
