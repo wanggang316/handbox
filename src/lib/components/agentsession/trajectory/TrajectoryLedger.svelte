@@ -126,9 +126,29 @@
   function callsUnder(record: TrajectoryRecord): number {
     return record.detail.kind === "assistant" ? record.detail.toolCallCount : 0;
   }
+
+  let scroller = $state<HTMLElement | null>(null);
+
+  // A selection can arrive from outside the ledger — a timeline bar, or a tool
+  // call's link to the request that issued it — and that record is usually off
+  // screen. `nearest` scrolls the minimum needed, so selecting a row that is
+  // already visible (the ordinary click) stays perfectly still.
+  $effect(() => {
+    const id = selectedId;
+    if (!id || !scroller) {
+      return;
+    }
+    const row = scroller.querySelector<HTMLElement>(
+      `[data-record-id="${CSS.escape(id)}"]`,
+    );
+    row?.scrollIntoView({ block: "nearest" });
+  });
 </script>
 
-<div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+<div
+  bind:this={scroller}
+  class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
+>
   {#if rows.length === 0}
     <div class="px-4 py-10 text-center text-[13px] text-ink-tertiary">
       {filtered ? t("trajectory.ledger.noMatch") : t("trajectory.ledger.empty")}
@@ -158,6 +178,7 @@
         {@const selected = selectedId === record.id}
         {@const hue = kindColor(record)}
         <div
+          data-record-id={record.id}
           class="group flex items-stretch border-b border-hairline/50 {row.opensTurn
             ? 'border-t border-hairline-strong/60'
             : ''} {selected

@@ -165,17 +165,34 @@
     collapsedSteps = next;
   }
 
-  // Selecting is idempotent: clicking the row you are already inspecting must
-  // not close the panel, or a double-click reads as "nothing happened".
-  // Dismissal is the inspector's own control.
+  /**
+   * Select a record and make sure the ledger can actually show it.
+   *
+   * Selecting means "show me this", but a selection can name a record the
+   * active search or interval filter is hiding — a timeline bar outside the
+   * focused range, or a tool call's link back to the request that issued it.
+   * Dropping the filter is the only way that click reads as anything at all;
+   * an ordinary row click targets a visible row, so nothing changes there.
+   */
+  function revealRecord(id: string) {
+    if (!visibleRecords.some((record) => record.id === id)) {
+      search = "";
+      focus = null;
+    }
+    selectedId = id;
+  }
+
+  // Idempotent: clicking the row you are already inspecting must not close the
+  // panel, or a double-click reads as "nothing happened". Dismissal is the
+  // inspector's own control.
   function selectRecord(record: TrajectoryRecord) {
-    selectedId = record.id;
+    revealRecord(record.id);
   }
 
   function selectByIndex(index: number) {
     const target = records.find((record) => record.index === index);
     if (target) {
-      selectedId = target.id;
+      revealRecord(target.id);
     }
   }
 </script>
@@ -250,7 +267,7 @@
         <TrajectoryInspector
           record={selectedRecord}
           onClose={() => (selectedId = null)}
-          onNavigate={(id) => (selectedId = id)}
+          onNavigate={revealRecord}
           {hasTiming}
         />
       {/if}
