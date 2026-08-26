@@ -46,6 +46,7 @@
   import { agentState, agentActions } from "$lib/states/agent.svelte";
   import { agentProjectCollapse } from "$lib/states/agentProjectCollapse.svelte";
   import { agentRunStore } from "$lib/states/agentRun.svelte";
+  import { agentTrajectoryStore } from "$lib/states/agentTrajectory.svelte";
   import { t } from "$lib/i18n";
   import {
     groupSessionsByProject,
@@ -576,6 +577,7 @@
     try {
       await agentSessionActions.deleteSession(target.id);
       agentRunStore.removeSession(target.id);
+      agentTrajectoryStore.forget(target.id);
       // Deleting the open session returns to the Agent landing page.
       if (activeId === target.id) {
         goto("/agent");
@@ -753,6 +755,7 @@
       await agentProjectActions.deleteProject(project.id);
       for (const session of memberSessions) {
         agentRunStore.removeSession(session.id);
+        agentTrajectoryStore.forget(session.id);
       }
       if (containsActive) {
         goto("/agent");
