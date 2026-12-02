@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A Trajectory tab beside Chat shows the session's recorded log: every message,
+  tool call and context injection in one dense, searchable ledger, grouped by
+  turn and foldable down to just the turns or just the model's reasoning.
+  Clicking a row opens an inspector with its tokens, cost, timing, model, and
+  the raw payload. Above the ledger, a three-lane overview places every step on
+  input, model or tools — hover for exact times, drag to focus an interval.
+  "Session log" saves the raw log file.
 
 ### Changed
 

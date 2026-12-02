@@ -10,18 +10,73 @@
     Code2,
     SquareTerminal,
     Check,
+    Download,
   } from "@lucide/svelte";
   import { agentSessionState } from "$lib/states/agentSession.svelte";
+  import { isDraftSessionId } from "$lib/states/draftSession";
   import { agentProjectState } from "$lib/states/agentProject.svelte";
   import {
     listOpenInTargets,
     openInTarget,
     type OpenInTarget,
   } from "$lib/api/openIn";
+  import { exportAgentSessionLog } from "$lib/api/agentSession";
   import { settingsState } from "$lib/states/settings.svelte";
   import { uiState } from "$lib/states/ui.svelte";
+  import { toastActions } from "$lib/states/toast.svelte";
+  import { t } from "$lib/i18n";
+
+  /** Which body the session shows: the transcript, or its recorded log. */
+  export type SessionView = "chat" | "trajectory";
+
+  interface Props {
+    view: SessionView;
+    onViewChange: (view: SessionView) => void;
+  }
+
+  let { view, onViewChange }: Props = $props();
 
   const session = $derived(agentSessionState.currentSession);
+
+  const viewTabs = $derived([
+    { value: "chat", label: t("trajectory.tab.chat") },
+    { value: "trajectory", label: t("trajectory.tab.trajectory") },
+  ]);
+
+  // An unsent draft renders through the same session shape as a real one, but
+  // it has no row and no log file — offering to inspect or export one would
+  // only ever reach a NOT_FOUND. The switch appears once the first send turns
+  // the draft into a session.
+  const hasLog = $derived(!!session && !isDraftSessionId(session.id));
+
+  // Exporting writes the raw log file, so the picker defaults to its real name
+  // and the user keeps a file they can feed back to any JSONL reader.
+  let exporting = $state(false);
+
+  async function exportLog() {
+    const current = session;
+    if (!current || exporting) {
+      return;
+    }
+    exporting = true;
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const target = await save({
+        title: t("trajectory.export.dialogTitle"),
+        defaultPath: `${current.name || current.id}.jsonl`,
+        filters: [{ name: "JSONL", extensions: ["jsonl"] }],
+      });
+      if (!target) {
+        return;
+      }
+      await exportAgentSessionLog(current.id, target);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      toastActions.error(`${t("trajectory.export.failed")}: ${message}`);
+    } finally {
+      exporting = false;
+    }
+  }
 
   // The session's project, if any: projects are loaded by the sidebar
   // AgentProjectList and read reactively here. null (no project / list not
@@ -167,7 +222,7 @@
        sidebar toggle (toggle at left:100px, ~30px wide); the padding transition
        matches the sidebar animation. -->
   <header
-    class="flex items-center gap-3 px-4 py-2.5 border-b border-base-300 shrink-0 transition-[padding-left] duration-[var(--dur-base)] {uiState.sidebarOpen
+    class="flex items-center gap-3 px-4 pt-2.5 pb-1 shrink-0 transition-[padding-left] duration-[var(--dur-base)] {uiState.sidebarOpen
       ? ''
       : 'pl-[136px]'}"
   >
@@ -280,6 +335,45 @@
       {/if}
     </div>
   </header>
+
+  <!-- View switch. Underline tabs rather than the segmented pill used in
+       settings: this switches the body of the page, and the same treatment
+       carries through to the Trajectory inspector's own tabs.
+       The log export sits here rather than in the title row — it acts on what
+       Trajectory is showing, and Chat has no use for it. -->
+  {#if hasLog}
+    <div
+      class="flex items-end gap-4 px-4 border-b border-base-300 shrink-0"
+      role="tablist"
+    >
+      {#each viewTabs as tab (tab.value)}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === tab.value}
+          class="h-8 -mb-px border-b-2 text-[13px] transition-colors {view ===
+          tab.value
+            ? 'border-primary text-primary font-medium'
+            : 'border-transparent text-base-content/55 hover:text-base-content/85'}"
+          onclick={() => onViewChange(tab.value as SessionView)}
+        >
+          {tab.label}
+        </button>
+      {/each}
+
+      {#if view === "trajectory"}
+        <button
+          type="button"
+          class="relative z-[10000] ml-auto mb-1 h-6 px-2 flex items-center gap-1.5 rounded-md border border-base-300/60 text-[12px] text-base-content/80 hover:bg-base-300 hover:text-base-content transition-colors disabled:opacity-50"
+          disabled={exporting}
+          onclick={exportLog}
+        >
+          {t("trajectory.export")}
+          <Download size={12} />
+        </button>
+      {/if}
+    </div>
+  {/if}
 {/if}
 
 <!-- Close on Escape / outside click (the trigger click already stopPropagation). -->

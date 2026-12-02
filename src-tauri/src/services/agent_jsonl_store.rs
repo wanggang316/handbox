@@ -10,12 +10,13 @@ use std::path::{Path, PathBuf};
 
 use hand_ai_model::Message;
 use hand_coding_agent::core::session_manager::{
-    build_session_info, SessionEntry, SessionHeader, CURRENT_SESSION_VERSION,
+    build_session_info, load_entries_from_file, SessionEntry, SessionHeader,
+    CURRENT_SESSION_VERSION,
 };
 use hand_coding_agent::SessionManager;
 
 use crate::models::AppError;
-use crate::storage::types::{AgentSessionMessage, Timestamp, UUID};
+use crate::storage::types::{AgentSessionMessage, SessionLog, SessionLogEntry, Timestamp, UUID};
 
 /// Activity metadata for a JSONL-backed session, lifted from its `SessionInfo`.
 /// The SQLite row stays the source of truth for *config*; JSONL is the source
@@ -442,6 +443,132 @@ pub fn load_transcript(
     Ok(Some(messages_to_rows(session_id, &messages)?))
 }
 
+/// Load a session's durable log for the Trajectory view, or `None` when no
+/// JSONL file exists (the caller then synthesizes one from SQLite).
+///
+/// Unlike [`load_transcript`], this keeps the entries `build_context` drops —
+/// everything before the latest compaction — and preserves each entry's write
+/// time, which is the only recorded completion time an operation has.
+pub fn load_session_log(
+    base_dir: &Path,
+    cwd: &Path,
+    session_id: &str,
+) -> Result<Option<SessionLog>, AppError> {
+    let path = session_path(base_dir, cwd, session_id);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let entries = load_entries_from_file(&path)
+        .map_err(|e| AppError::internal_error(&format!("failed to read session jsonl: {e}")))?;
+    Ok(Some(session_log_from_entries(session_id, &entries)))
+}
+
+/// Project raw log entries into the frontend-shaped [`SessionLog`]. Split out
+/// from [`load_session_log`] so the projection is testable without a file.
+fn session_log_from_entries(session_id: &str, entries: &[SessionEntry]) -> SessionLog {
+    let header = entries.iter().find_map(|entry| match entry {
+        SessionEntry::Session(header) => Some(header),
+        _ => None,
+    });
+
+    // The latest compaction wins: earlier ones were themselves compacted away,
+    // so only the most recent one describes where the live context begins.
+    let context_start_entry_id = entries.iter().rev().find_map(|entry| match entry {
+        SessionEntry::Compaction {
+            first_kept_entry_id,
+            ..
+        } => Some(first_kept_entry_id.clone()),
+        _ => None,
+    });
+
+    SessionLog {
+        session_id: session_id.to_string(),
+        cwd: header.map(|header| header.cwd.clone()),
+        started_at: header.map(|header| header.timestamp),
+        context_start_entry_id,
+        from_log_file: true,
+        entries: entries.iter().filter_map(log_entry).collect(),
+    }
+}
+
+/// Convert one raw entry into its Trajectory shape. Entries Trajectory does not
+/// render (header, labels, extension state) yield `None` — a log the view
+/// cannot place is better dropped than shown as an unlabelled row.
+fn log_entry(entry: &SessionEntry) -> Option<SessionLogEntry> {
+    match entry {
+        SessionEntry::Message {
+            id,
+            message,
+            timestamp,
+            ..
+        } => Some(SessionLogEntry::Message {
+            id: id.clone(),
+            // A message that cannot be serialized would be unrenderable anyway;
+            // dropping the entry keeps the rest of the log readable.
+            message: serde_json::to_value(message).ok()?,
+            timestamp: *timestamp,
+        }),
+        SessionEntry::Compaction {
+            id,
+            summary,
+            first_kept_entry_id,
+            tokens_before,
+            timestamp,
+            ..
+        } => Some(SessionLogEntry::Compaction {
+            id: id.clone(),
+            summary: summary.clone(),
+            first_kept_entry_id: first_kept_entry_id.clone(),
+            tokens_before: *tokens_before,
+            timestamp: *timestamp,
+        }),
+        SessionEntry::ModelChange {
+            id,
+            provider,
+            model_id,
+            timestamp,
+            ..
+        } => Some(SessionLogEntry::ModelChange {
+            id: id.clone(),
+            provider: provider.clone(),
+            model_id: model_id.clone(),
+            timestamp: *timestamp,
+        }),
+        SessionEntry::ThinkingLevelChange {
+            id,
+            thinking_level,
+            timestamp,
+            ..
+        } => Some(SessionLogEntry::ThinkingLevelChange {
+            id: id.clone(),
+            thinking_level: thinking_level.clone(),
+            timestamp: *timestamp,
+        }),
+        _ => None,
+    }
+}
+
+/// Synthesize a log from transcript rows, for legacy sessions with no JSONL
+/// file. `from_log_file` is false: these entries carry only a start time, so the
+/// view must not read durations off them.
+pub fn session_log_from_rows(session_id: &str, rows: &[AgentSessionMessage]) -> SessionLog {
+    SessionLog {
+        session_id: session_id.to_string(),
+        cwd: None,
+        started_at: rows.first().map(|row| row.created_at),
+        context_start_entry_id: None,
+        from_log_file: false,
+        entries: rows
+            .iter()
+            .map(|row| SessionLogEntry::Message {
+                id: row.id.clone(),
+                message: row.payload.clone(),
+                timestamp: row.created_at,
+            })
+            .collect(),
+    }
+}
+
 /// A hook firing restored from the transcript, positioned for the timeline.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -821,6 +948,160 @@ mod tests {
     /// The `isError` flag distinguishing a success result from a denied one.
     fn row_is_error(row: &AgentSessionMessage) -> Option<bool> {
         row.payload.get("isError").and_then(|v| v.as_bool())
+    }
+
+    /// A raw log covering every entry kind Trajectory cares about, written as
+    /// wire-format JSONL so the projection is tested against what the agent
+    /// actually appends rather than a hand-built enum.
+    ///
+    /// `m-1` predates the compaction and is therefore absent from the model's
+    /// context; the log must still carry it.
+    const LOG_FIXTURE: &str = concat!(
+        r#"{"type":"session","data":{"version":3,"id":"s-1","timestamp":1000,"cwd":"/w"}}"#,
+        "\n",
+        r#"{"type":"message","data":{"id":"m-1","message":{"role":"user","content":"first","timestamp":1100},"timestamp":1105}}"#,
+        "\n",
+        r#"{"type":"label","data":{"id":"l-1","target_id":"m-1","label":"renamed","timestamp":1150}}"#,
+        "\n",
+        r#"{"type":"compaction","data":{"id":"c-1","summary":"digest","first_kept_entry_id":"m-2","tokens_before":4096,"timestamp":1200}}"#,
+        "\n",
+        r#"{"type":"model_change","data":{"id":"mc-1","provider":"openai","model_id":"gpt-4o","timestamp":1250}}"#,
+        "\n",
+        r#"{"type":"message","data":{"id":"m-2","message":{"role":"user","content":"second","timestamp":1300},"timestamp":1305}}"#,
+        "\n",
+    );
+
+    fn fixture_log() -> SessionLog {
+        let entries = hand_coding_agent::core::session_manager::parse_session_entries(LOG_FIXTURE);
+        session_log_from_entries("s-1", &entries)
+    }
+
+    fn entry_id(entry: &SessionLogEntry) -> &str {
+        match entry {
+            SessionLogEntry::Message { id, .. }
+            | SessionLogEntry::Compaction { id, .. }
+            | SessionLogEntry::ModelChange { id, .. }
+            | SessionLogEntry::ThinkingLevelChange { id, .. } => id,
+        }
+    }
+
+    /// The log is the recorded history, not the model's context: an entry
+    /// compaction dropped stays visible, and the compaction that dropped it is
+    /// reported as the context boundary.
+    #[test]
+    fn session_log_keeps_entries_compaction_dropped() {
+        let log = fixture_log();
+
+        let ids: Vec<&str> = log.entries.iter().map(entry_id).collect();
+        assert_eq!(
+            ids,
+            vec!["m-1", "c-1", "mc-1", "m-2"],
+            "every renderable entry stays in recorded order"
+        );
+        assert_eq!(
+            log.context_start_entry_id.as_deref(),
+            Some("m-2"),
+            "the latest compaction names where the live context begins"
+        );
+        assert!(log.from_log_file, "entries came from the JSONL file");
+        assert_eq!(log.cwd.as_deref(), Some("/w"));
+        assert_eq!(log.started_at, Some(1000));
+    }
+
+    /// Trajectory derives an operation's duration from the gap between the
+    /// payload's start timestamp and the entry's write time, so the projection
+    /// must not collapse the two.
+    #[test]
+    fn session_log_message_keeps_start_and_completion_timestamps() {
+        let log = fixture_log();
+
+        let SessionLogEntry::Message {
+            message, timestamp, ..
+        } = log
+            .entries
+            .iter()
+            .find(|entry| entry_id(entry) == "m-1")
+            .expect("the first message is projected")
+        else {
+            panic!("m-1 must project as a message entry");
+        };
+
+        assert_eq!(
+            *timestamp, 1105,
+            "the entry timestamp is the completion time"
+        );
+        assert_eq!(
+            message.get("timestamp").and_then(|v| v.as_i64()),
+            Some(1100),
+            "the payload keeps its own start timestamp"
+        );
+    }
+
+    /// Entries with no place in the ledger (header, label) are dropped rather
+    /// than rendered as unlabelled rows.
+    #[test]
+    fn session_log_drops_unrenderable_entries() {
+        let log = fixture_log();
+
+        assert!(
+            !log.entries.iter().any(|entry| entry_id(entry) == "l-1"),
+            "a label is session metadata, not a trajectory record"
+        );
+    }
+
+    /// A legacy session with no JSONL file still gets a log, flagged so the view
+    /// knows those entries carry no completion time.
+    #[test]
+    fn synthesized_log_is_marked_as_not_from_the_log_file() {
+        let rows = vec![AgentSessionMessage {
+            id: "row-1".into(),
+            session_id: "s-1".into(),
+            seq: 0,
+            role: "user".into(),
+            payload: serde_json::json!({ "role": "user", "content": "hi", "timestamp": 900 }),
+            created_at: 900,
+        }];
+
+        let log = session_log_from_rows("s-1", &rows);
+
+        assert!(!log.from_log_file);
+        assert_eq!(log.started_at, Some(900));
+        assert!(log.context_start_entry_id.is_none());
+        assert_eq!(log.entries.len(), 1);
+        assert_eq!(entry_id(&log.entries[0]), "row-1");
+    }
+
+    /// A session that was never run has no file; the caller (not this layer)
+    /// decides what to show instead.
+    #[test]
+    fn load_session_log_reports_a_missing_file_as_none() {
+        let base = TempDir::new().unwrap();
+        let cwd = TempDir::new().unwrap();
+
+        let log = load_session_log(base.path(), cwd.path(), "never-run").expect("no hard failure");
+
+        assert!(log.is_none());
+    }
+
+    /// The reader accepts what the writer produces: a seeded, appended-to
+    /// session file loads back as a log carrying that message.
+    #[test]
+    fn load_session_log_reads_a_written_session_file() {
+        let base = TempDir::new().unwrap();
+        let cwd = TempDir::new().unwrap();
+        let id = "22222222-3333-4444-5555-666666666666";
+        let mut manager = open_resumed(base.path(), cwd.path(), id);
+        manager
+            .append_message(user_msg("logged"))
+            .expect("appends a message");
+
+        let log = load_session_log(base.path(), cwd.path(), id)
+            .expect("no hard failure")
+            .expect("the file exists");
+
+        assert!(log.from_log_file);
+        assert_eq!(log.entries.len(), 1, "only the message entry is renderable");
+        assert!(matches!(log.entries[0], SessionLogEntry::Message { .. }));
     }
 
     /// A freshly-seeded session lands a real `<id>.jsonl` whose file name AND

@@ -270,6 +270,63 @@ export interface AgentSessionMessage {
   createdAt: Timestamp;
 }
 
+/**
+ * One entry of a session's durable log (`storage/types/agent_session.rs`
+ * `SessionLogEntry`, serde-tagged on `kind`).
+ *
+ * Timing contract — the two timestamps on a `message` entry are different
+ * clock readings, and Trajectory's duration axis is their difference:
+ *  - the entry's `timestamp` is when the line was appended, i.e. when the
+ *    operation FINISHED;
+ *  - `message.timestamp` is when the operation STARTED.
+ */
+export type SessionLogEntry =
+  | { kind: "message"; id: string; message: AgentMessage; timestamp: Timestamp }
+  | {
+      kind: "compaction";
+      id: string;
+      summary: string;
+      /** First entry kept in the model's context after this compaction. */
+      firstKeptEntryId: string;
+      tokensBefore?: number | null;
+      timestamp: Timestamp;
+    }
+  | {
+      kind: "modelChange";
+      id: string;
+      provider: string;
+      modelId: string;
+      timestamp: Timestamp;
+    }
+  | {
+      kind: "thinkingLevelChange";
+      id: string;
+      thinkingLevel: string;
+      timestamp: Timestamp;
+    };
+
+/**
+ * A session's recorded history — the Trajectory source. Distinct from the
+ * transcript `agent_session_messages` returns, which is the post-compaction
+ * context the model sees.
+ */
+export interface SessionLog {
+  sessionId: UUID;
+  cwd?: string | null;
+  startedAt?: Timestamp | null;
+  /**
+   * Entry the model's current context starts at (the latest compaction's first
+   * kept entry); null when the whole log is still in context.
+   */
+  contextStartEntryId?: string | null;
+  /**
+   * False for a legacy session synthesized from the SQLite transcript: those
+   * entries carry no completion time, so durations must not be read off them.
+   */
+  fromLogFile: boolean;
+  entries: SessionLogEntry[];
+}
+
 export interface CreateAgentSessionRequest {
   name: string;
   /**
@@ -448,8 +505,7 @@ export interface AgentQuestionAnswer {
  *    model is told to continue without the answers rather than re-ask.
  */
 export type AgentQuestionResponse =
-  | { kind: "answered"; answers: AgentQuestionAnswer[] }
-  | { kind: "dismissed" };
+  { kind: "answered"; answers: AgentQuestionAnswer[] } | { kind: "dismissed" };
 
 /**
  * `agent_session_lifecycle` payload, discriminated on `kind`. Independent of

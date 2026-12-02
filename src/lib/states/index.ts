@@ -4,6 +4,10 @@
 
 export { agentSessionState, agentSessionActions } from './agentSession.svelte';
 export { agentRunStore, type AgentRunState } from './agentRun.svelte';
+export {
+  agentTrajectoryStore,
+  type TrajectoryLoadState
+} from './agentTrajectory.svelte';
 
 export {
   providerState,
